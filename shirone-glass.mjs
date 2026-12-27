@@ -41,28 +41,30 @@ export default function glass({ enable = true } = {}) {
  };
 }
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
-  const config = resolve('astro.config.mjs');
-  if (pathToFileURL(resolve('shirone-glass.mjs')).href !== import.meta.url) {
-    throw new Error('将 shirone-glass.mjs 放在站点根目录，并在该目录运行安装命令。');
-  }
-  const source = readFileSync(config, 'utf8');
-  const current = /^import\s+(\w+)\s+from\s+(["'])(\.\/shirone-glass\.mjs|\.\/shirone\/glass\/index\.mjs)\2;?[ \t]*$/m;
-  const existing = source.match(current);
-  let next = source;
-  if (existing && source.includes(existing[1] + '(')) {
-    next = source.replace(current, existing[0].replace(existing[3], './shirone-glass.mjs'));
-  } else {
-    const list = /^(\s*integrations\s*:\s*\[)/gm;
-    if (existing || [...source.matchAll(list)].length !== 1 || /\bshironeGlass\b/.test(source)) {
-      throw new Error('请手动从 ./shirone-glass.mjs 导入默认导出 shironeGlass，并把 shironeGlass() 加入 integrations 数组首位。');
+  const command = process.argv[2];
+  if (command === 'build' || command === 'dev') {
+    const { build, dev } = await import('astro');
+    const run = (...args) => execFileSync(process.execPath, args, { stdio: 'inherit' });
+    const sourceCheckout = existsSync('scripts/content/sync.mjs');
+    if (sourceCheckout) run('scripts/content/sync.mjs');
+    const options = { integrations: [glass()] };
+    if (command === 'dev') {
+      await dev(options);
+    } else {
+      await build(options);
+      if (sourceCheckout) {
+        run('node_modules/pagefind/lib/runner/bin.cjs', '--site', 'dist');
+        run('scripts/fonts/check-fonts.mjs');
+      }
     }
-    next = 'import shironeGlass from "./shirone-glass.mjs";\n' + source.replace(list, '$1shironeGlass(), ');
+  } else {
+    console.log('用法：node shirone-glass.mjs build 或 node shirone-glass.mjs dev');
+    if (command) process.exitCode = 1;
   }
-  if (next !== source) writeFileSync(config, next);
-  console.log('毛玻璃插件已接入。重新启动或构建站点即可使用。');
 }
