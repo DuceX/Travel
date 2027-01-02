@@ -10,23 +10,39 @@ import IconButton from "@components/atoms/action/IconButton.svelte";
 import Avatar from "@components/atoms/display/Avatar.svelte";
 import Collapse from "@components/atoms/display/Collapse.svelte";
 import I18nKey from "@i18n/i18nKey";
+import { localizeItem } from "@i18n/localized-content";
 import { i18n } from "@i18n/translation";
 import Icon from "@iconify/svelte";
-import { resolveNavBarLinks, resolvePageKey } from "@utils/nav-utils";
-import { url } from "@utils/url-utils";
+import {
+	localizeNavBarLinks,
+	navHrefForPath,
+	resolveNavBarLinks,
+	resolvePageKey,
+} from "@utils/nav-utils";
+import { bindOverlay } from "@utils/overlay";
 import { onMount, tick } from "svelte";
 import { aboutConfig, navBarConfig, profileConfig, siteConfig } from "@/config";
 
-let { avatar, illustration }: { avatar: string; illustration: string } =
-	$props();
+let {
+	avatar,
+	illustration,
+	aboutLocales,
+}: {
+	avatar: string;
+	illustration: string;
+	aboutLocales?: string[];
+} = $props();
 let visited = $state(false);
 
 let open = $state(false);
 let trigger: HTMLElement | null = null;
+let drawerEl: HTMLElement | undefined = $state();
 let activePrimary = $state("");
 const openGroups = $state<Record<string, boolean>>({});
 
-const links = resolveNavBarLinks(navBarConfig.links);
+const localizedSiteConfig = localizeItem(siteConfig);
+const localizedProfileConfig = localizeItem(profileConfig);
+const links = localizeNavBarLinks(resolveNavBarLinks(navBarConfig.links));
 
 const primaryItems = links.map((link) => {
 	const key = link.name.toLowerCase();
@@ -34,18 +50,19 @@ const primaryItems = links.map((link) => {
 		value: key,
 		label: link.name,
 		icon: link.icon,
-		href: link.url ? (link.external ? link.url : url(link.url)) : undefined,
+		href: navHrefForPath(link.url, link.pageKey, link.external, aboutLocales),
 		external: !!link.external,
 		pageKey: link.pageKey ?? "",
 		children: link.children?.map((child) => ({
 			value: child.name.toLowerCase(),
 			label: child.name,
 			icon: child.icon,
-			href: child.url
-				? child.external
-					? child.url
-					: url(child.url)
-				: undefined,
+			href: navHrefForPath(
+				child.url,
+				child.pageKey,
+				child.external,
+				aboutLocales,
+			),
 			external: !!child.external,
 			pageKey: child.pageKey ?? "",
 		})),
@@ -114,36 +131,22 @@ onMount(() => {
 					?.focus();
 		});
 	};
-	const onKey = (e: KeyboardEvent) => {
-		if (!open) return;
-		if (e.key === "Escape") {
-			closeDrawer();
-			return;
-		}
-		if (e.key !== "Tab") return;
-		const items = drawerEl?.querySelectorAll<HTMLElement>(
-			"a[href]:not([inert] *), button:not([disabled], [inert] *)",
-		);
-		if (!items?.length) return;
-		const first = items[0];
-		const last = items[items.length - 1];
-		const active = document.activeElement;
-		if (!drawerEl?.contains(active) || active === (e.shiftKey ? first : last)) {
-			e.preventDefault();
-			(e.shiftKey ? last : first).focus();
-		}
-	};
 	document.addEventListener("site-drawer:toggle", onToggle);
 	document.addEventListener("swup:content:replace", syncFromRoute);
-	window.addEventListener("keydown", onKey);
 	return () => {
 		document.removeEventListener("site-drawer:toggle", onToggle);
 		document.removeEventListener("swup:content:replace", syncFromRoute);
-		window.removeEventListener("keydown", onKey);
 	};
 });
 
-let drawerEl: HTMLElement | undefined = $state();
+$effect(() => {
+	if (!open || !drawerEl) return;
+	return bindOverlay({
+		container: drawerEl,
+		onEscape: closeDrawer,
+		lockScroll: true,
+	});
+});
 </script>
 
 <div
@@ -157,24 +160,24 @@ let drawerEl: HTMLElement | undefined = $state();
 		class="site-drawer__panel"
 		role="dialog"
 		aria-modal="true"
-		aria-label={siteConfig.title}
+		aria-label={localizedSiteConfig.title}
 	>
 		<div class="site-drawer__brand">
 			<IconButton icon="material-symbols:close-rounded" label={i18n(I18nKey.close)} onclick={closeDrawer} />
 			{#snippet portrait()}
-				<Avatar src={visited ? avatar : ""} alt={profileConfig.name} size={104} />
+				<Avatar src={visited ? avatar : ""} alt={localizedProfileConfig.name} size={104} />
 			{/snippet}
 			{#if aboutConfig.enable}
-				<a class="site-drawer__portrait m3-state-layer" aria-label={i18n(I18nKey.goToAboutPage)} href={url("/about/")} onclick={handleNavClick}>
+				<a class="site-drawer__portrait m3-state-layer" aria-label={i18n(I18nKey.goToAboutPage)} href={navHrefForPath("/about/", "about", false, aboutLocales)} onclick={handleNavClick}>
 					{@render portrait()}
 				</a>
 			{:else}
 				<div class="site-drawer__portrait">{@render portrait()}</div>
 			{/if}
-			<div class="site-drawer__title">{profileConfig.name || siteConfig.title}</div>
-			{#if profileConfig.links.length}
+			<div class="site-drawer__title">{localizedProfileConfig.name || localizedSiteConfig.title}</div>
+			{#if localizedProfileConfig.links.length}
 				<div class="site-drawer__links">
-					{#each profileConfig.links as link}
+					{#each localizedProfileConfig.links as link}
 						<IconButton href={link.url} target="_blank" rel="me noopener noreferrer" label={link.name} title={link.name} icon={link.icon} onclick={closeDrawer} />
 					{/each}
 				</div>
@@ -385,9 +388,6 @@ let drawerEl: HTMLElement | undefined = $state();
 
 	&__item--active &__item-label
 		font-weight: 700
-
-:global(html:has(.site-drawer--open))
-	overflow: hidden
 
 @media (prefers-reduced-motion: reduce)
 	.site-drawer, .site-drawer__panel, .site-drawer__scrim, .site-drawer__group-arrow, .site-drawer__item, .site-drawer__group-head
