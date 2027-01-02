@@ -44,7 +44,7 @@ const LOCALE_ALIASES: Record<string, LocaleName> = {
 	tr_tr: "tr",
 };
 
-export const DEFAULT_LOCALE_NAME: LocaleName = "en";
+export const DEFAULT_LOCALE_NAME: LocaleName = "zh_CN";
 
 /** An unknown or missing language falls back to English. */
 export function resolveLocaleName(lang: string | undefined): LocaleName {
